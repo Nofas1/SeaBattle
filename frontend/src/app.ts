@@ -9,13 +9,18 @@ import {
 } from "./auth";
 import { initBots } from "./bots";
 import { hideEndModal, refreshGameState, renderBattle } from "./battle";
+import { initChat } from "./chat";
 import { initPlacement, renderPlacement } from "./placement";
 import { resetGame, state, type ScreenName } from "./state";
 
 let toastTimeout = 0;
+let updateChatAvailability: ((available: boolean) => void) | null = null;
 
 function showScreen(screen: ScreenName): void {
   state.screen = screen;
+  updateChatAvailability?.(
+    state.game?.botId === "ai_bot" && (screen === "placement" || screen === "battle"),
+  );
   for (const name of ["auth", "bots", "placement", "battle"] as const) {
     document.querySelector<HTMLElement>(`#screen-${name}`)?.classList.toggle("hidden", name !== screen);
   }
@@ -111,6 +116,7 @@ async function boot(): Promise<void> {
     onUnauthorized,
     onError: showToast,
   });
+  updateChatAvailability = initChat();
   initBots(() => navigate("placement"), handleApiError);
   initPlacement(() => navigate("battle"), handleApiError);
   document.querySelector<HTMLButtonElement>("#retry-state-button")?.addEventListener("click", () => {

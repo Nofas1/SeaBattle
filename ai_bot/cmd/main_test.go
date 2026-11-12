@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,10 +17,11 @@ import (
 type aiHandlerBotStub struct {
 	shootCalls  int
 	resultCalls int
+	placeErr    error
 }
 
-func (bot *aiHandlerBotStub) Place() (int, int, my_types.Pair) {
-	return 4, 5, my_types.Pair{X: -1, Y: 0}
+func (bot *aiHandlerBotStub) Place(_ context.Context, _ *my_types.Field, _ int) (int, int, my_types.Pair, error) {
+	return 4, 5, my_types.Pair{X: -1, Y: 0}, bot.placeErr
 }
 
 func (bot *aiHandlerBotStub) Shoot(*my_types.Field) my_types.Pair {
@@ -68,10 +72,28 @@ func TestSetResultHandler(t *testing.T) {
 }
 
 func TestPlaceHandler(t *testing.T) {
+	field := make([][]int, my_types.Size)
+	for row := range field {
+		field[row] = make([]int, my_types.Size)
+	}
+	body, err := json.Marshal(struct {
+		Field    [][]int `json:"field"`
+		ShipSize int     `json:"ship_size"`
+	}{Field: field, ShipSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/place", nil)
+	request := httptest.NewRequest(http.MethodPost, "/place", strings.NewReader(string(body)))
 	newAITestHandler(&aiHandlerBotStub{}).PlaceHandler().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"x":4`) {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+
+	failedRecorder := httptest.NewRecorder()
+	failedRequest := httptest.NewRequest(http.MethodPost, "/place", strings.NewReader(string(body)))
+	newAITestHandler(&aiHandlerBotStub{placeErr: errors.New("LLM unavailable")}).PlaceHandler().ServeHTTP(failedRecorder, failedRequest)
+	if failedRecorder.Code != http.StatusBadGateway {
+		t.Errorf("placement failure status = %d; want %d", failedRecorder.Code, http.StatusBadGateway)
 	}
 }

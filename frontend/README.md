@@ -30,6 +30,10 @@ The bot cards are loaded at runtime from the authenticated `POST /bot` action `l
 
 The proxy listens on port `28080` by default. To serve through the same-origin Go frontend server instead, build the bundle and run `go run ./frontend`; it defaults to `http://127.0.0.1:3000`.
 
+## Chat
+
+The floating chat panel is available during placement and battles against `ai_bot`. It connects to a same-origin WebSocket endpoint at `/ws` when opened. The server must accept WebSocket upgrades there and exchange plain-text messages; this frontend does not provide the chat service.
+
 ## Game protocol
 
 The proxy owns each game session in memory, tied to the authenticated user and an opaque `sessionId`. Sessions expire after two hours and are periodically collected. It validates the submitted fleet and every player shot, stores both fields and shot histories, detects sunk ships and the winner, and only returns the player's fleet, shot results, and game status. The opponent's field is never serialized to the browser.

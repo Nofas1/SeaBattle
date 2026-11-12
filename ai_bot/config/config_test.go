@@ -7,12 +7,14 @@ import (
 )
 
 func TestLoadConfig(test *testing.T) {
+	test.Setenv("OPENROUTER_API_KEY", "test-key")
 	path := filepath.Join(test.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte("ai_bot:\n  address: 127.0.0.1\n  port: 8083\n"), 0600); err != nil {
 		test.Fatalf("write config: %v", err)
 	}
 	config, err := LoadConfig(path)
-	if err != nil || config.BotCfg.Address != "127.0.0.1" || config.BotCfg.Port != 8083 {
+	if err != nil || config.BotCfg.Address != "127.0.0.1" || config.BotCfg.Port != 8083 ||
+		config.BotCfg.OpenRouterURL != "https://openrouter.ai/api/v1" {
 		test.Fatalf("LoadConfig() = %+v, %v", config, err)
 	}
 }

@@ -30,7 +30,9 @@ export function initPlacement(
     const button = document.querySelector<HTMLButtonElement>("#start-battle-button");
     if (button !== null) {
       button.disabled = true;
-      button.textContent = "Starting...";
+      button.textContent = game.botId === "ai_bot"
+        ? "Starting... AI fleet may take a few minutes"
+        : "Starting...";
     }
     try {
       applyServerState(await startGame(game.botId, game.playerField));

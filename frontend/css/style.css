@@ -489,6 +489,108 @@ button.cell:disabled {
   box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
 }
 
+.chat-toggle {
+  position: fixed;
+  z-index: 4;
+  right: 24px;
+  bottom: 24px;
+  min-width: 88px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+}
+
+.chat-panel {
+  position: fixed;
+  z-index: 4;
+  right: 24px;
+  bottom: 82px;
+  display: flex;
+  width: min(390px, calc(100vw - 28px));
+  height: min(560px, calc(100vh - 110px));
+  min-height: 300px;
+  flex-direction: column;
+  padding: 16px;
+}
+
+.chat-header,
+.chat-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chat-header h2 {
+  margin: 0 0 4px;
+}
+
+.chat-status {
+  margin: 0;
+  color: #9ba9b8;
+  font-size: 0.8rem;
+}
+
+.chat-close {
+  min-width: 38px;
+  padding: 6px;
+  font-size: 1.2rem;
+}
+
+.chat-log {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: #0e151d;
+}
+
+.chat-message {
+  max-width: 90%;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-message.user {
+  align-self: flex-end;
+  background: #21466a;
+  text-align: right;
+}
+
+.chat-message.ai {
+  align-self: flex-start;
+  background: #28323d;
+}
+
+.chat-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-form input {
+  min-width: 0;
+  flex: 1;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
 @media (max-width: 1050px) {
   .placement-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -522,5 +624,16 @@ button.cell:disabled {
   .board-card,
   .side-panel {
     padding: 14px;
+  }
+
+  .chat-toggle {
+    right: 14px;
+    bottom: 14px;
+  }
+
+  .chat-panel {
+    right: 14px;
+    bottom: 72px;
+    height: min(560px, calc(100vh - 88px));
   }
 }

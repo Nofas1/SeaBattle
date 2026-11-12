@@ -4,34 +4,25 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
-	"sea_battle/my_types"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/responses"
+	"sea_battle/ai_bot/internal/ports"
+	"sea_battle/my_types"
 )
 
+const placementTimeout = 3 * time.Minute
+
 type AIBot struct {
-	field        [][]int
-	OpenAIClient openai.Client
-	api_key      string
-	logger       *slog.Logger
+	llm    ports.LLMClient
+	logger *slog.Logger
 }
 
-func NewAIBot(logger *slog.Logger) *AIBot {
-	key, _ := os.LookupEnv("AI_KEY")
-	field := make([][]int, my_types.Size)
-	for i := 0; i < my_types.Size; i++ {
-		field[i] = make([]int, my_types.Size)
-	}
+func NewAIBot(logger *slog.Logger, llm ports.LLMClient) *AIBot {
 	return &AIBot{
-		field:        field,
-		OpenAIClient: openai.NewClient(option.WithAPIKey(key)),
-		api_key:      key,
-		logger:       logger,
+		llm:    llm,
+		logger: logger,
 	}
 }
 
@@ -82,83 +73,121 @@ func fallbackShot(field *my_types.Field) my_types.Pair {
 	return my_types.Pair{X: -1, Y: -1}
 }
 
+func parsePlacementResponse(response string) (int, int, my_types.Pair, error) {
+	coordinates := strings.Fields(response)
+	if len(coordinates) != 4 {
+		return 0, 0, my_types.Pair{}, fmt.Errorf("expected four placement values, got %d", len(coordinates))
+	}
+	values := [4]int{}
+	for index, coordinate := range coordinates {
+		value, err := strconv.Atoi(coordinate)
+		if err != nil {
+			return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement value %q: %w", coordinate, err)
+		}
+		values[index] = value
+	}
+	x, y, dx, dy := values[0], values[1], values[2], values[3]
+	if x < 0 || x >= my_types.Size || y < 0 || y >= my_types.Size {
+		return 0, 0, my_types.Pair{}, fmt.Errorf("placement coordinates out of bounds: (%d, %d)", x, y)
+	}
+	if (dx == 0) == (dy == 0) || dx < -1 || dx > 1 || dy < -1 || dy > 1 {
+		return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement direction: (%d, %d)", dx, dy)
+	}
+	return x, y, my_types.Pair{X: dx, Y: dy}, nil
+}
+
+func canPlace(field *my_types.Field, shipSize, x, y int, direction my_types.Pair) bool {
+	if field == nil || len(field.Matrix) != my_types.Size || shipSize <= 0 ||
+		x < 0 || x >= my_types.Size || y < 0 || y >= my_types.Size {
+		return false
+	}
+	if (direction.X == 0) == (direction.Y == 0) ||
+		direction.X < -1 || direction.X > 1 || direction.Y < -1 || direction.Y > 1 {
+		return false
+	}
+	for _, row := range field.Matrix {
+		if len(row) != my_types.Size {
+			return false
+		}
+	}
+
+	for offset := 0; offset < shipSize; offset++ {
+		cellX := x + direction.X*offset
+		cellY := y + direction.Y*offset
+		if cellX < 0 || cellX >= my_types.Size || cellY < 0 || cellY >= my_types.Size {
+			return false
+		}
+		for neighborX := cellX - 1; neighborX <= cellX+1; neighborX++ {
+			for neighborY := cellY - 1; neighborY <= cellY+1; neighborY++ {
+				if neighborX >= 0 && neighborX < my_types.Size && neighborY >= 0 && neighborY < my_types.Size &&
+					field.Matrix[neighborX][neighborY] == my_types.SHIP {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (ab *AIBot) Shoot(field *my_types.Field) my_types.Pair {
 	fallback := fallbackShot(field)
 	if fallback.X < 0 {
 		return fallback
 	}
 	curr_field := ab.translateMatrix(field.Matrix)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
 	for attempt := 0; attempt < 3; attempt++ {
-		req := fmt.Sprintf("You recieve a current field positon: \n%s\n, choose where you want to shoot, Reply with two integers only (e.g. \"1 2\")", curr_field)
-
-		resp, err := ab.OpenAIClient.Responses.New(context.Background(), responses.ResponseNewParams{
-			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(req)},
-			Model: openai.ChatModelChatgpt4oLatest,
-		})
-
+		text, err := ab.llm.Shoot(ctx, curr_field)
 		if err != nil {
+			ab.logger.Error("llm shoot failed", "err", err)
 			return fallback
 		}
 
-		shot, err := parseShotResponse(resp.OutputText())
-		if err == nil {
+		if shot, err := parseShotResponse(text); err == nil {
 			return shot
 		}
 	}
 	return fallback
 }
 
-func (ab *AIBot) Place() (int, int, my_types.Pair) {
-	curr_field := ab.translateMatrix(ab.field)
-
-	for {
-		req := fmt.Sprintf(
-			"You are playing a game of Russian sea battle. You are placing one quardo-decked, two tripple-decked, three double-decked, four single-decked ships on a 10x10 field one by one:\n%s\n0=empty, 1=ship. Reply with four integers only (x y dx dy) for one ship, where dx dy is direction: up=(0,-1) right=(1,0) down=(0,1) left=(-1,0), e.g. \"3 5 1 0\"",
-			curr_field,
-		)
-		resp, err := ab.OpenAIClient.Responses.New(context.Background(), responses.ResponseNewParams{
-			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(req)},
-			Model: openai.ChatModelChatgpt4oLatest,
-		})
-		if err != nil {
-			x := my_types.GlobalRand.Intn(my_types.Size)
-			y := my_types.GlobalRand.Intn(my_types.Size)
-			ind := my_types.GlobalRand.Intn(4)
-			dir := my_types.Directions[ind]
-			target := my_types.Pair{
-				X: x,
-				Y: y,
+func (ab *AIBot) Place(parent context.Context, field *my_types.Field, shipSize int) (int, int, my_types.Pair, error) {
+	if field == nil || len(field.Matrix) != my_types.Size {
+		return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement field")
+	}
+	if shipSize <= 0 || shipSize > my_types.Size {
+		return 0, 0, my_types.Pair{}, fmt.Errorf("invalid ship size %d", shipSize)
+	}
+	for _, row := range field.Matrix {
+		if len(row) != my_types.Size {
+			return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement field")
+		}
+		for _, cell := range row {
+			if cell != my_types.EMPTY && cell != my_types.SHIP {
+				return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement field cell %d", cell)
 			}
-			ab.logger.Info(
-				"random shot",
-				"target", target,
-			)
-			return x, y, my_types.Pair{X: dir[0], Y: dir[1]}
-		}
-
-		p := strings.Split(strings.TrimSpace(resp.OutputText()), " ")
-		if len(p) < 4 {
-			continue
-		}
-		x, err1 := strconv.Atoi(p[0])
-		y, err2 := strconv.Atoi(p[1])
-		dx, err3 := strconv.Atoi(p[2])
-		dy, err4 := strconv.Atoi(p[3])
-		if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
-			continue
-		}
-		if x >= 0 && x < my_types.Size && y >= 0 && y < my_types.Size {
-			target := my_types.Pair{
-				X: x,
-				Y: y,
-			}
-			ab.logger.Info(
-				"ordinary ai shot",
-				"target", target,
-			)
-			return x, y, my_types.Pair{X: dx, Y: dy}
 		}
 	}
+	currField := ab.translateMatrix(field.Matrix)
+	ctx, cancel := context.WithTimeout(parent, placementTimeout)
+	defer cancel()
+
+	for attempt := 0; attempt < 3; attempt++ {
+		promptField := fmt.Sprintf("Ship size: %d\nCurrent field:\n%s", shipSize, currField)
+		text, err := ab.llm.Place(ctx, promptField)
+		if err != nil {
+			ab.logger.Error("llm place failed", "err", err)
+			return 0, 0, my_types.Pair{}, fmt.Errorf("request AI placement: %w", err)
+		}
+		x, y, direction, err := parsePlacementResponse(text)
+		if err != nil || !canPlace(field, shipSize, x, y, direction) {
+			ab.logger.Warn("AI returned invalid placement", "attempt", attempt+1, "text", text, "error", err)
+			continue
+		}
+		return x, y, direction, nil
+	}
+	return 0, 0, my_types.Pair{}, fmt.Errorf("AI could not find a valid placement for ship size %d", shipSize)
 }
 
 func (ab *AIBot) SetResult(shotRes my_types.ShotResult) {}

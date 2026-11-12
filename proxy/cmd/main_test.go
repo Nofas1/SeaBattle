@@ -126,7 +126,7 @@ func TestProxyHandlerListsConfiguredBotsWithoutBotName(test *testing.T) {
 	}
 }
 
-func TestProxyHandlerStartsGameWithConfiguredBot(test *testing.T) {
+func TestProxyHandlerStartsStatelessBotWithoutCallingStart(test *testing.T) {
 	botStarted := false
 	botServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
@@ -157,7 +157,7 @@ func TestProxyHandlerStartsGameWithConfiguredBot(test *testing.T) {
 
 	proxy.ProxyHandler().ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusCreated || !botStarted {
+	if recorder.Code != http.StatusCreated || botStarted {
 		test.Fatalf("status=%d botStarted=%v body=%q", recorder.Code, botStarted, recorder.Body.String())
 	}
 	var response gameResponse
@@ -169,6 +169,104 @@ func TestProxyHandlerStartsGameWithConfiguredBot(test *testing.T) {
 	}
 	if strings.Contains(recorder.Body.String(), "enemyField") {
 		test.Fatal("game response exposed the opponent's field")
+	}
+}
+
+func TestProxyHandlerRequestsAIToPlaceItsFleet(test *testing.T) {
+	placements := []struct {
+		x, y int
+		dir  my_types.Pair
+	}{
+		{0, 0, my_types.Pair{X: 0, Y: 1}},
+		{2, 0, my_types.Pair{X: 0, Y: 1}},
+		{4, 0, my_types.Pair{X: 0, Y: 1}},
+		{6, 0, my_types.Pair{X: 0, Y: 1}},
+		{8, 0, my_types.Pair{X: 0, Y: 1}},
+		{0, 5, my_types.Pair{X: 0, Y: 1}},
+		{2, 5, my_types.Pair{X: 0, Y: 1}},
+		{4, 5, my_types.Pair{X: 0, Y: 1}},
+		{6, 5, my_types.Pair{X: 0, Y: 1}},
+		{8, 5, my_types.Pair{X: 0, Y: 1}},
+	}
+	placeCalls := 0
+	botServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/health":
+			writer.WriteHeader(http.StatusOK)
+		case "/place":
+			var body struct {
+				Field    [][]int `json:"field"`
+				ShipSize int     `json:"ship_size"`
+				UserKey  string  `json:"user_key"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				test.Errorf("decode placement request: %v", err)
+				http.Error(writer, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if body.ShipSize != fleetSizes[placeCalls] || body.UserKey == "" ||
+				len(body.Field) != my_types.Size || len(body.Field[0]) != my_types.Size {
+				test.Errorf("unexpected placement request: %+v", body)
+			}
+			placement := placements[placeCalls]
+			placeCalls++
+			writer.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(writer).Encode(map[string]any{
+				"x": placement.x, "y": placement.y, "dir": placement.dir,
+			})
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer botServer.Close()
+
+	proxy := newTestProxy(botServer)
+	proxy.bots["ai_bot"] = config.BotConfig{URL: botServer.URL}
+	proxy.rep = &proxyAuthRepoStub{}
+	requestBody, err := json.Marshal(botRequest{
+		Action:      "start_game",
+		BotID:       "ai_bot",
+		PlayerField: testFleet(),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/bot", strings.NewReader(string(requestBody)))
+	request = request.WithContext(context.WithValue(request.Context(), userContextKey{}, "captain"))
+	recorder := httptest.NewRecorder()
+
+	proxy.ProxyHandler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusCreated || placeCalls != len(fleetSizes) {
+		test.Fatalf("status=%d placeCalls=%d body=%q", recorder.Code, placeCalls, recorder.Body.String())
+	}
+	var response gameResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		test.Fatalf("decode game response: %v", err)
+	}
+	session, ok := proxy.findSession(response.SessionID, "captain")
+	if !ok {
+		test.Fatal("AI game session was not stored")
+	}
+	if len(session.enemyShips) != len(fleetSizes) {
+		test.Fatalf("AI placed %d ships; want %d", len(session.enemyShips), len(fleetSizes))
+	}
+}
+
+func TestCallBotReturnsNotFoundInsteadOfIgnoringIt(test *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	if err := newTestProxy(server).callBot(context.Background(), server.URL, "start", nil, nil); err == nil {
+		test.Fatal("callBot() error = nil; want missing endpoint error")
+	}
+}
+
+func TestPlacementBotRequestHasLongerTimeout(test *testing.T) {
+	if botTimeout("place") <= botTimeout("shoot") {
+		test.Fatalf("place timeout = %s; shoot timeout = %s", botTimeout("place"), botTimeout("shoot"))
+	}
+	if botTimeout("place") < 210*time.Second {
+		test.Errorf("place timeout = %s; want at least 3m30s", botTimeout("place"))
 	}
 }
 

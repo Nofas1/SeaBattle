@@ -13,6 +13,7 @@ import type {
 
 export let baseURL = "";
 let jwtToken: string | null = null;
+const DEFAULT_REQUEST_TIMEOUT_MS = 35000;
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -38,6 +39,7 @@ async function request<T>(
   method: "GET" | "POST",
   body?: unknown,
   authenticated = false,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   const headers = new Headers();
   if (body !== undefined) {
@@ -48,7 +50,9 @@ async function request<T>(
   }
 
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 35000);
+  const timeout = timeoutMs > 0
+    ? window.setTimeout(() => controller.abort(), timeoutMs)
+    : undefined;
   let response: Response;
   try {
     response = await fetch(`${baseURL}${path}`, {
@@ -63,7 +67,9 @@ async function request<T>(
     }
     throw new ApiError("Cannot reach server.", 0);
   } finally {
-    window.clearTimeout(timeout);
+    if (timeout !== undefined) {
+      window.clearTimeout(timeout);
+    }
   }
 
   const raw = await response.text();
@@ -100,7 +106,8 @@ export function listBots(): Promise<BotListResponse> {
 
 export function startGame(botId: string, playerField: PlayerField): Promise<StartGameResponse> {
   const body: StartGameRequest = { action: "start_game", botId, playerField };
-  return request<StartGameResponse>("/bot", "POST", body, true);
+  const timeoutMs = botId === "ai_bot" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS;
+  return request<StartGameResponse>("/bot", "POST", body, true, timeoutMs);
 }
 
 export function shoot(sessionId: string, x: number, y: number): Promise<BotShootResponse> {

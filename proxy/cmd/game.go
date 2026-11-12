@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	gameSessionTTL  = 2 * time.Hour
-	sessionGCPeriod = 10 * time.Minute
+	gameSessionTTL            = 2 * time.Hour
+	sessionGCPeriod           = 10 * time.Minute
+	botRequestTimeout         = 30 * time.Second
+	aiPlacementRequestTimeout = 3*time.Minute + 30*time.Second
 )
 
 var fleetSizes = []int{4, 3, 3, 2, 2, 2, 1, 1, 1, 1}
@@ -128,9 +130,9 @@ func (p *Proxy) collectExpiredSessions() {
 		}
 		p.sessionsMu.Unlock()
 		for _, session := range expiredSessions {
-			if bot, exists := p.bots[session.botID]; exists {
+			if bot, exists := p.bots[session.botID]; exists && session.botID == "smart_bot" {
 				if err := p.callBot(context.Background(), bot.URL, "game_over",
-					map[string]string{"user_key": session.id}, nil, true); err != nil {
+					map[string]string{"user_key": session.id}, nil); err != nil {
 					p.logger.Warn("expired bot session cleanup failed",
 						"bot", session.botID, "session_id", session.id, "error", err)
 				}
@@ -206,21 +208,30 @@ func (p *Proxy) startGame(w http.ResponseWriter, r *http.Request, user string, r
 
 	// The opaque ID is the bot user_key too, isolating each stateful bot session.
 	sessionID := uuid.NewString()
-	enemyField, enemyShips, err := generateEnemyFleet()
-	if err != nil {
-		p.logger.Error("failed to generate enemy fleet", "error", err)
-		http.Error(w, "failed to initialize game", http.StatusInternalServerError)
-		return
-	}
 	if err := p.checkBot(r.Context(), botConfig.URL); err != nil {
 		p.logger.Error("bot health check failed", "bot", req.BotID, "error", err)
 		http.Error(w, "bot unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if err := p.callBot(r.Context(), botConfig.URL, "start", map[string]string{"user_key": sessionID}, nil, true); err != nil {
-		p.logger.Error("bot start failed", "bot", req.BotID, "error", err)
-		http.Error(w, "failed to start bot game", http.StatusBadGateway)
+
+	var enemyField [][]int
+	var enemyShips []shipState
+	if req.BotID == "ai_bot" {
+		enemyField, enemyShips, err = p.generateAIFleet(r.Context(), botConfig.URL, sessionID)
+	} else {
+		enemyField, enemyShips, err = generateEnemyFleet()
+	}
+	if err != nil {
+		p.logger.Error("failed to initialize bot fleet", "bot", req.BotID, "error", err)
+		http.Error(w, "failed to initialize bot fleet", http.StatusBadGateway)
 		return
+	}
+	if req.BotID == "smart_bot" {
+		if err := p.callBot(r.Context(), botConfig.URL, "start", map[string]string{"user_key": sessionID}, nil); err != nil {
+			p.logger.Error("bot start failed", "bot", req.BotID, "error", err)
+			http.Error(w, "failed to start bot game", http.StatusBadGateway)
+			return
+		}
 	}
 
 	session := &gameSession{
@@ -361,7 +372,7 @@ func (p *Proxy) applyBotShot(ctx context.Context, session *gameSession) (*shotVi
 			"field":    session.playerField,
 			"user_key": session.id,
 		}
-		if err := p.callBot(ctx, cfg.URL, "shoot", payload, &target, false); err != nil {
+		if err := p.callBot(ctx, cfg.URL, "shoot", payload, &target); err != nil {
 			return nil, err
 		}
 		if target.X < 0 || target.X >= my_types.Size || target.Y < 0 || target.Y >= my_types.Size {
@@ -433,13 +444,13 @@ func (p *Proxy) saveGameResult(session *gameSession) {
 			}
 		}
 	}
-	if !session.botCleaned {
+	if !session.botCleaned && session.botID == "smart_bot" {
 		cfg, ok := p.bots[session.botID]
 		if !ok {
 			session.botCleaned = true
 			return
 		}
-		if err := p.callBot(context.Background(), cfg.URL, "game_over", map[string]string{"user_key": session.id}, nil, true); err != nil {
+		if err := p.callBot(context.Background(), cfg.URL, "game_over", map[string]string{"user_key": session.id}, nil); err != nil {
 			p.logger.Warn("bot game-over cleanup failed", "bot", session.botID, "session_id", session.id, "error", err)
 		} else {
 			session.botCleaned = true
@@ -667,12 +678,19 @@ func (p *Proxy) checkBot(ctx context.Context, baseURL string) error {
 	return nil
 }
 
-func (p *Proxy) callBot(ctx context.Context, baseURL, path string, requestBody, responseBody any, ignoreNotFound bool) error {
+func botTimeout(path string) time.Duration {
+	if path == "place" {
+		return aiPlacementRequestTimeout
+	}
+	return botRequestTimeout
+}
+
+func (p *Proxy) callBot(ctx context.Context, baseURL, path string, requestBody, responseBody any) error {
 	target, err := url.JoinPath(baseURL, path)
 	if err != nil {
 		return fmt.Errorf("invalid bot URL: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, botTimeout(path))
 	defer cancel()
 	var body io.Reader
 	if requestBody != nil {
@@ -692,9 +710,6 @@ func (p *Proxy) callBot(ctx context.Context, baseURL, path string, requestBody, 
 		return fmt.Errorf("request bot %s: %w", path, err)
 	}
 	defer resp.Body.Close()
-	if ignoreNotFound && resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("bot %s returned %s: %s", path, resp.Status, strings.TrimSpace(string(message)))
@@ -713,7 +728,65 @@ func (p *Proxy) sendBotResult(ctx context.Context, botID, baseURL, sessionID str
 	if botID == "smart_bot" {
 		payload = map[string]any{"user_key": sessionID, "result": result}
 	}
-	return p.callBot(ctx, baseURL, "set_result", payload, nil, false)
+	return p.callBot(ctx, baseURL, "set_result", payload, nil)
+}
+
+func (p *Proxy) generateAIFleet(ctx context.Context, baseURL, sessionID string) ([][]int, []shipState, error) {
+	field := emptyField()
+	for _, shipSize := range fleetSizes {
+		var placement struct {
+			X   int           `json:"x"`
+			Y   int           `json:"y"`
+			Dir my_types.Pair `json:"dir"`
+		}
+		payload := map[string]any{
+			"field":     field,
+			"ship_size": shipSize,
+			"user_key":  sessionID,
+		}
+		if err := p.callBot(ctx, baseURL, "place", payload, &placement); err != nil {
+			return nil, nil, fmt.Errorf("request placement for ship size %d: %w", shipSize, err)
+		}
+		if !placeFleetShip(field, shipSize, placement.X, placement.Y, placement.Dir) {
+			return nil, nil, fmt.Errorf("AI returned invalid placement for ship size %d", shipSize)
+		}
+	}
+	ships, err := validatePlayerField(field)
+	if err != nil {
+		return nil, nil, fmt.Errorf("AI returned invalid fleet: %w", err)
+	}
+	return field, ships, nil
+}
+
+func placeFleetShip(field [][]int, shipSize, x, y int, direction my_types.Pair) bool {
+	if len(field) != my_types.Size || shipSize <= 0 ||
+		(direction.X == 0) == (direction.Y == 0) ||
+		direction.X < -1 || direction.X > 1 || direction.Y < -1 || direction.Y > 1 {
+		return false
+	}
+	for _, row := range field {
+		if len(row) != my_types.Size {
+			return false
+		}
+	}
+	for offset := 0; offset < shipSize; offset++ {
+		cellX := x + direction.X*offset
+		cellY := y + direction.Y*offset
+		if !inBounds(cellX, cellY) {
+			return false
+		}
+		for neighborX := cellX - 1; neighborX <= cellX+1; neighborX++ {
+			for neighborY := cellY - 1; neighborY <= cellY+1; neighborY++ {
+				if inBounds(neighborX, neighborY) && field[neighborX][neighborY] == my_types.SHIP {
+					return false
+				}
+			}
+		}
+	}
+	for offset := 0; offset < shipSize; offset++ {
+		field[x+direction.X*offset][y+direction.Y*offset] = my_types.SHIP
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

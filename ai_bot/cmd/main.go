@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -9,11 +10,25 @@ import (
 	"os"
 	"sea_battle/ai_bot/config"
 	"sea_battle/ai_bot/internal"
+	"sea_battle/ai_bot/internal/adapters/openai"
+	"sea_battle/ai_bot/internal/ports"
 	"sea_battle/my_types"
 )
 
+type Message struct {
+	Content string `json:"content"`
+}
+
+type Choices struct {
+	Message *Message `json:"message"`
+}
+
+type AIResponse struct {
+	Choices []Choices `json:"choices"`
+}
+
 type Bot interface {
-	Place() (int, int, my_types.Pair)
+	Place(context.Context, *my_types.Field, int) (int, int, my_types.Pair, error)
 	Shoot(*my_types.Field) my_types.Pair
 	SetResult(my_types.ShotResult)
 }
@@ -44,8 +59,9 @@ func (h *Handler) ShootHandler() http.HandlerFunc {
 
 		shot := h.bot.Shoot(&field)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(shot)
-		w.WriteHeader(http.StatusOK)
+		if err := json.NewEncoder(w).Encode(shot); err != nil {
+			h.logger.Error("failed to encode shot response", "error", err)
+		}
 	}
 }
 
@@ -70,13 +86,29 @@ func (h *Handler) SetResultHandler() http.HandlerFunc {
 
 func (h *Handler) PlaceHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		var req struct {
+			Field    [][]int `json:"field"`
+			ShipSize int     `json:"ship_size"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			h.logger.Error("failed to decode place request", "error", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
 		type PlaceResponse struct {
 			X   int           `json:"x"`
 			Y   int           `json:"y"`
 			Dir my_types.Pair `json:"dir"`
 		}
 
-		x, y, dir := h.bot.Place()
+		x, y, dir, err := h.bot.Place(r.Context(), &my_types.Field{Matrix: req.Field}, req.ShipSize)
+		if err != nil {
+			h.logger.Error("AI placement failed", "ship_size", req.ShipSize, "error", err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
 		h.logger.Info(
 			"chosen coordinates",
 			"source", "ai_bot",
@@ -85,8 +117,9 @@ func (h *Handler) PlaceHandler() http.HandlerFunc {
 			"direction", dir,
 		)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(PlaceResponse{X: x, Y: y, Dir: dir})
-		w.WriteHeader(http.StatusOK)
+		if err := json.NewEncoder(w).Encode(PlaceResponse{X: x, Y: y, Dir: dir}); err != nil {
+			h.logger.Error("failed to encode placement response", "error", err)
+		}
 	}
 }
 
@@ -94,6 +127,25 @@ func (h *Handler) HealthHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
+	}
+}
+
+func selectProvider(cfg *config.Config, logger *slog.Logger) (ports.LLMClient, error) {
+	switch cfg.BotCfg.LLMProvider {
+	case "", "openrouter":
+		logger.Info("LLM provider selected", "provider", "openrouter", "model", cfg.BotCfg.OpenRouterModel)
+		return openai.NewAdapter(
+			cfg.BotCfg.OpenRouterAPIKey,
+			cfg.BotCfg.OpenRouterURL,
+			cfg.BotCfg.OpenRouterModel,
+		), nil
+
+	case "openai":
+		logger.Info("LLM provider selected", "provider", "openai")
+		return openai.NewAdapter(cfg.BotCfg.OpenAIAPIKey, cfg.BotCfg.OpenAIURL, cfg.BotCfg.OpenAIModel), nil
+
+	default:
+		return nil, fmt.Errorf("unknown LLM provider %q", cfg.BotCfg.LLMProvider)
 	}
 }
 
@@ -124,7 +176,13 @@ func main() {
 		Level: level,
 	}))
 
-	var bot Bot = internal.NewAIBot(logger)
+	provider, err := selectProvider(cfg, logger)
+	if err != nil {
+		logger.Error("failed to select LLM provider", "error", err)
+		os.Exit(1)
+	}
+
+	var bot Bot = internal.NewAIBot(logger, provider)
 	h := NewHandler(bot, logger)
 
 	http.HandleFunc("/shoot", h.ShootHandler())

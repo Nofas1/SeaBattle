@@ -61,6 +61,8 @@ services:
     ports:
       - "8083:28080"
     container_name: ai_bot
+    env_file:
+      - ai_bot/.env
     build:
       context: .
       dockerfile: ai_bot/Dockerfile

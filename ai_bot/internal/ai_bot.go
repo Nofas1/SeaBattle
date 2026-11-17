@@ -152,6 +152,10 @@ func (ab *AIBot) Shoot(field *my_types.Field) my_types.Pair {
 	return fallback
 }
 
+func (ab *AIBot) Chat(ctx context.Context, prompt string) (string, error) {
+	return ab.llm.Chat(ctx, prompt)
+}
+
 func (ab *AIBot) Place(parent context.Context, field *my_types.Field, shipSize int) (int, int, my_types.Pair, error) {
 	if field == nil || len(field.Matrix) != my_types.Size {
 		return 0, 0, my_types.Pair{}, fmt.Errorf("invalid placement field")

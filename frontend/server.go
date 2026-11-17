@@ -21,6 +21,11 @@ func main() {
 	if err != nil || target.Scheme == "" || target.Host == "" {
 		log.Fatal("SEABATTLE_API_URL must be an absolute URL")
 	}
+	chatURL := envOrDefault("SEABATTLE_CHAT_URL", "http://127.0.0.1:8083")
+	chatTarget, err := url.Parse(chatURL)
+	if err != nil || chatTarget.Scheme == "" || chatTarget.Host == "" {
+		log.Fatal("SEABATTLE_CHAT_URL must be an absolute URL")
+	}
 
 	address := envOrDefault("FRONTEND_URL", "127.0.0.1:8080")
 	staticFS, err := fs.Sub(staticFiles, ".")
@@ -28,10 +33,25 @@ func main() {
 		log.Fatal(err)
 	}
 
-	apiProxy := httputil.NewSingleHostReverseProxy(target)
+	mux := newFrontendHandler(staticFS, target, chatTarget)
+	log.Printf("SeaBattle frontend listening on http://%s (API: %s, chat: %s)",
+		address, strings.TrimRight(apiURL, "/"), strings.TrimRight(chatURL, "/"))
+	if err := http.ListenAndServe(address, mux); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+func newFrontendHandler(staticFS fs.FS, apiTarget, chatTarget *url.URL) http.Handler {
+	apiProxy := httputil.NewSingleHostReverseProxy(apiTarget)
 	apiProxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
 		log.Printf("API proxy request failed: %v", err)
 		http.Error(w, "API proxy unavailable", http.StatusBadGateway)
+	}
+
+	chatProxy := httputil.NewSingleHostReverseProxy(chatTarget)
+	chatProxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		log.Printf("chat proxy request failed: %v", err)
+		http.Error(w, "Chat service unavailable", http.StatusBadGateway)
 	}
 
 	mux := http.NewServeMux()
@@ -41,15 +61,12 @@ func main() {
 	mux.Handle("POST /register", apiProxy)
 	mux.Handle("GET /verify", apiProxy)
 	mux.Handle("POST /bot", apiProxy)
+	mux.Handle("GET /ws", chatProxy)
 	mux.Handle("GET /", http.FileServer(http.FS(staticFS)))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, staticFS, "index.html")
 	})
-
-	log.Printf("SeaBattle frontend listening on http://%s (API: %s)", address, strings.TrimRight(apiURL, "/"))
-	if err := http.ListenAndServe(address, mux); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
-	}
+	return mux
 }
 
 func envOrDefault(key, fallback string) string {

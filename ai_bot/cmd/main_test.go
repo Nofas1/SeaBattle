@@ -12,12 +12,17 @@ import (
 	"testing"
 
 	"sea_battle/my_types"
+
+	"github.com/gorilla/websocket"
 )
 
 type aiHandlerBotStub struct {
 	shootCalls  int
 	resultCalls int
 	placeErr    error
+	chatPrompt  string
+	chatReply   string
+	chatErr     error
 }
 
 func (bot *aiHandlerBotStub) Place(_ context.Context, _ *my_types.Field, _ int) (int, int, my_types.Pair, error) {
@@ -31,6 +36,11 @@ func (bot *aiHandlerBotStub) Shoot(*my_types.Field) my_types.Pair {
 
 func (bot *aiHandlerBotStub) SetResult(my_types.ShotResult) {
 	bot.resultCalls++
+}
+
+func (bot *aiHandlerBotStub) Chat(_ context.Context, prompt string) (string, error) {
+	bot.chatPrompt = prompt
+	return bot.chatReply, bot.chatErr
 }
 
 func newAITestHandler(bot *aiHandlerBotStub) *Handler {
@@ -95,5 +105,28 @@ func TestPlaceHandler(t *testing.T) {
 	newAITestHandler(&aiHandlerBotStub{placeErr: errors.New("LLM unavailable")}).PlaceHandler().ServeHTTP(failedRecorder, failedRequest)
 	if failedRecorder.Code != http.StatusBadGateway {
 		t.Errorf("placement failure status = %d; want %d", failedRecorder.Code, http.StatusBadGateway)
+	}
+}
+
+func TestChatHandlerUsesConfiguredBot(t *testing.T) {
+	bot := &aiHandlerBotStub{chatReply: "hello from the bot"}
+	server := httptest.NewServer(newAITestHandler(bot).ChatHandler())
+	defer server.Close()
+
+	socketURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws"
+	conn, _, err := websocket.DefaultDialer.Dial(socketURL, nil)
+	if err != nil {
+		t.Fatalf("dial chat websocket: %v", err)
+	}
+	defer conn.Close()
+	if err := conn.WriteMessage(websocket.TextMessage, []byte("hello")); err != nil {
+		t.Fatalf("write chat message: %v", err)
+	}
+	_, reply, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read chat reply: %v", err)
+	}
+	if string(reply) != "hello from the bot" || bot.chatPrompt != "hello" {
+		t.Errorf("reply=%q prompt=%q", reply, bot.chatPrompt)
 	}
 }

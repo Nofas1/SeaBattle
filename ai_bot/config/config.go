@@ -13,8 +13,8 @@ type BotConfig struct {
 	LLMProvider      string `yaml:"llm_provider"`
 	OpenRouterModel  string `yaml:"openrouter_model"`
 	OpenRouterURL    string `yaml:"openrouter_url"`
-	OpenRouterAPIKey string `yaml:"openrouter_api_key"`
-	OpenAIAPIKey     string `yaml:"openai_api_key"`
+	OpenRouterAPIKey string `yaml:"-"`
+	OpenAIAPIKey     string `yaml:"-"`
 	OpenAIURL        string `yaml:"openai_url"`
 	OpenAIModel      string `yaml:"openai_model"`
 }
@@ -44,6 +44,12 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.BotCfg.OpenRouterURL == "" {
 		cfg.BotCfg.OpenRouterURL = "https://openrouter.ai/api/v1"
+	}
+	if cfg.BotCfg.OpenAIURL == "" {
+		cfg.BotCfg.OpenAIURL = "https://api.openai.com/v1"
+	}
+	if cfg.BotCfg.OpenAIModel == "" {
+		cfg.BotCfg.OpenAIModel = "gpt-4o-mini"
 	}
 	switch cfg.BotCfg.LLMProvider {
 	case "openai":

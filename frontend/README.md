@@ -12,7 +12,7 @@ The bot cards are loaded at runtime from the authenticated `POST /bot` action `l
 
 ## Run the game locally
 
-1. Configure `DATABASE_URL`, `JWT_SECRET` (at least 32 bytes), and `AI_KEY` as required by the services. Start PostgreSQL separately; `compose.yaml` does not define a database container.
+1. Configure `DATABASE_URL`, `JWT_SECRET` (at least 32 bytes), and the selected AI provider key (`OPENROUTER_API_KEY` or `OPENAI_API_KEY`) in the appropriate environment files. Compose starts the PostgreSQL container for the bot services.
 2. Start the proxy and bot services:
 
    ```powershell
@@ -20,19 +20,22 @@ The bot cards are loaded at runtime from the authenticated `POST /bot` action `l
    ```
 
    For a local Go build, build services with `go build ./...` and run the proxy plus `simple_bot`, `smart_bot`, and `ai_bot` with their own working directories so each reads its config file.
-3. From the repository root, serve the static frontend:
+3. Build the frontend bundle and start the Go frontend server from the repository root:
 
    ```powershell
-   python -m http.server 8080 --directory frontend
+   Set-Location frontend
+   npm run build
+   Set-Location ..
+   go run ./frontend
    ```
 
 4. Open <http://127.0.0.1:8080>, register or sign in, place all ten ships, then select an opponent and play. The proxy accepts browser requests from `http://127.0.0.1:8080` and `http://127.0.0.1:3000`.
 
-The proxy listens on port `28080` by default. To serve through the same-origin Go frontend server instead, build the bundle and run `go run ./frontend`; it defaults to `http://127.0.0.1:3000`.
+The proxy listens on port `28080` by default. Python's static file server can serve the page, but cannot provide the chat WebSocket route.
 
 ## Chat
 
-The floating chat panel is available during placement and battles against `ai_bot`. It connects to a same-origin WebSocket endpoint at `/ws` when opened. The server must accept WebSocket upgrades there and exchange plain-text messages; this frontend does not provide the chat service.
+The floating chat panel is available during placement and battles against `ai_bot`. It connects to `ws://127.0.0.1:8080/ws` (or `wss://` for HTTPS). The Go frontend proxies that WebSocket to the AI bot at `http://127.0.0.1:8083` by default; override this with `SEABATTLE_CHAT_URL` if the AI bot is hosted elsewhere. The AI bot uses the configured provider and model, with the selected provider's API key read only from `OPENROUTER_API_KEY` or `OPENAI_API_KEY` in its environment.
 
 ## Game protocol
 

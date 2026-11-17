@@ -13,24 +13,16 @@ import (
 	"sea_battle/ai_bot/internal/adapters/openai"
 	"sea_battle/ai_bot/internal/ports"
 	"sea_battle/my_types"
+	"time"
+
+	"github.com/gorilla/websocket"
 )
-
-type Message struct {
-	Content string `json:"content"`
-}
-
-type Choices struct {
-	Message *Message `json:"message"`
-}
-
-type AIResponse struct {
-	Choices []Choices `json:"choices"`
-}
 
 type Bot interface {
 	Place(context.Context, *my_types.Field, int) (int, int, my_types.Pair, error)
 	Shoot(*my_types.Field) my_types.Pair
 	SetResult(my_types.ShotResult)
+	Chat(context.Context, string) (string, error)
 }
 
 type Handler struct {
@@ -149,6 +141,47 @@ func selectProvider(cfg *config.Config, logger *slog.Logger) (ports.LLMClient, e
 	}
 }
 
+func (h *Handler) ChatHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		upgrader := websocket.Upgrader{
+			ReadBufferSize:  1024,
+			WriteBufferSize: 1024,
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			h.logger.Error("failed to upgrade chat connection", "error", err)
+			return
+		}
+		defer conn.Close()
+		conn.SetReadLimit(4096)
+
+		for {
+			msgType, msg, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			if msgType != websocket.TextMessage {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+			resp, err := h.bot.Chat(ctx, string(msg))
+			cancel()
+			if err != nil {
+				h.logger.Error("failed to generate chat response", "error", err)
+				if writeErr := conn.WriteMessage(websocket.TextMessage, []byte("Sorry, chat is temporarily unavailable.")); writeErr != nil {
+					h.logger.Error("failed to write chat error response", "error", writeErr)
+					return
+				}
+				continue
+			}
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(resp)); err != nil {
+				h.logger.Error("failed to write chat response", "error", err)
+				return
+			}
+		}
+	}
+}
+
 func main() {
 	var cfg_path string
 	var logLevel string
@@ -189,6 +222,7 @@ func main() {
 	http.HandleFunc("/set_result", h.SetResultHandler())
 	http.HandleFunc("/place", h.PlaceHandler())
 	http.HandleFunc("/health", h.HealthHandler())
+	http.HandleFunc("/ws", h.ChatHandler())
 
 	logger.Info("Listening on", "Adr", cfg.BotCfg.Address, "Port", cfg.BotCfg.Port)
 	err = http.ListenAndServe(fmt.Sprintf("%s:%d", cfg.BotCfg.Address, cfg.BotCfg.Port), nil)

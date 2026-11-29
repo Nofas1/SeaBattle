@@ -10,49 +10,63 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestFrontendProxiesChatWebSocket(t *testing.T) {
+func TestFrontendRoutesCommunityAndAIChatSeparately(t *testing.T) {
 	upgrader := websocket.Upgrader{}
-	chatServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/ws" {
-			http.NotFound(w, r)
-			return
-		}
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		messageType, message, err := conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		if messageType == websocket.TextMessage {
-			_ = conn.WriteMessage(websocket.TextMessage, append([]byte("reply: "), message...))
-		}
-	}))
-	defer chatServer.Close()
+	newChatServer := func(path, prefix string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != path {
+				http.NotFound(w, r)
+				return
+			}
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			messageType, message, err := conn.ReadMessage()
+			if err == nil && messageType == websocket.TextMessage {
+				_ = conn.WriteMessage(websocket.TextMessage, append([]byte(prefix), message...))
+			}
+		}))
+	}
+	communityServer := newChatServer("/community-ws", "community: ")
+	defer communityServer.Close()
+	aiServer := newChatServer("/ws", "ai: ")
+	defer aiServer.Close()
 
-	target, err := url.Parse(chatServer.URL)
+	communityTarget, err := url.Parse(communityServer.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	frontend := httptest.NewServer(newFrontendHandler(fstest.MapFS{}, target, target))
+	aiTarget, err := url.Parse(aiServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frontend := httptest.NewServer(newFrontendHandler(fstest.MapFS{}, communityTarget, communityTarget, aiTarget))
 	defer frontend.Close()
 
-	socketURL := "ws" + frontend.URL[len("http"):] + "/ws"
-	conn, _, err := websocket.DefaultDialer.Dial(socketURL, nil)
-	if err != nil {
-		t.Fatalf("dial frontend chat websocket: %v", err)
-	}
-	defer conn.Close()
-	if err := conn.WriteMessage(websocket.TextMessage, []byte("hello")); err != nil {
-		t.Fatalf("write chat message: %v", err)
-	}
-	_, reply, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatalf("read chat reply: %v", err)
-	}
-	if string(reply) != "reply: hello" {
-		t.Errorf("reply = %q; want %q", reply, "reply: hello")
+	for _, testCase := range []struct {
+		path   string
+		prefix string
+	}{
+		{path: "/community-ws?name=Alice", prefix: "community: "},
+		{path: "/ws", prefix: "ai: "},
+	} {
+		socketURL := "ws" + frontend.URL[len("http"):] + testCase.path
+		conn, _, err := websocket.DefaultDialer.Dial(socketURL, nil)
+		if err != nil {
+			t.Fatalf("dial frontend websocket %s: %v", testCase.path, err)
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, []byte("hello")); err != nil {
+			t.Fatalf("write chat message: %v", err)
+		}
+		_, reply, err := conn.ReadMessage()
+		_ = conn.Close()
+		if err != nil {
+			t.Fatalf("read chat reply: %v", err)
+		}
+		if string(reply) != testCase.prefix+"hello" {
+			t.Errorf("%s reply = %q; want %q", testCase.path, reply, testCase.prefix+"hello")
+		}
 	}
 }

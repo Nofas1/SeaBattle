@@ -94,7 +94,7 @@
     <section id="chat-panel" class="chat-panel panel hidden" aria-labelledby="chat-title">
       <header class="chat-header">
         <div>
-          <h2 id="chat-title">AI chat</h2>
+          <h2 id="chat-title">Общий чат</h2>
           <p id="chat-status" class="chat-status" role="status" aria-live="polite">Disconnected</p>
         </div>
         <div class="chat-actions">
@@ -107,6 +107,27 @@
         <label class="visually-hidden" for="chat-input">Message</label>
         <input id="chat-input" name="message" placeholder="Type a message..." autocomplete="off">
         <button id="chat-send" class="button button-primary" type="submit" disabled>Send</button>
+      </form>
+    </section>
+    <button id="ai-chat-toggle" class="button button-secondary chat-toggle ai-chat-toggle hidden" type="button" aria-controls="ai-chat-panel" aria-expanded="false">
+      AI Chat
+    </button>
+    <section id="ai-chat-panel" class="chat-panel panel hidden" aria-labelledby="ai-chat-title">
+      <header class="chat-header">
+        <div>
+          <h2 id="ai-chat-title">Чат с AI</h2>
+          <p id="ai-chat-status" class="chat-status" role="status" aria-live="polite">Disconnected</p>
+        </div>
+        <div class="chat-actions">
+          <button id="ai-chat-reconnect" class="button button-quiet hidden" type="button">Reconnect</button>
+          <button id="ai-chat-close" class="button button-quiet chat-close" type="button" aria-label="Close AI chat">×</button>
+        </div>
+      </header>
+      <div id="ai-chat-messages" class="chat-log" role="log" aria-live="polite" aria-relevant="additions"></div>
+      <form id="ai-chat-form" class="chat-form">
+        <label class="visually-hidden" for="ai-chat-input">Message to AI</label>
+        <input id="ai-chat-input" name="message" placeholder="Message the AI..." autocomplete="off">
+        <button id="ai-chat-send" class="button button-primary" type="submit" disabled>Send</button>
       </form>
     </section>
 

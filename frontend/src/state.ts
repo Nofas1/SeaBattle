@@ -18,6 +18,7 @@ export interface GameState {
 export interface AppState {
   screen: ScreenName;
   token: string | null;
+  username: string;
   authMode: "login" | "register";
   game: GameState | null;
   shipIndex: number;
@@ -29,6 +30,7 @@ export const SHIP_SIZES = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1] as const;
 export const state: AppState = {
   screen: "auth",
   token: null,
+  username: "",
   authMode: "login",
   game: null,
   shipIndex: 0,

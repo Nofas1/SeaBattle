@@ -1,17 +1,43 @@
-export function initChat(): (available: boolean) => void {
-  const toggle = document.querySelector<HTMLButtonElement>("#chat-toggle");
-  const panel = document.querySelector<HTMLElement>("#chat-panel");
-  const closeButton = document.querySelector<HTMLButtonElement>("#chat-close");
-  const reconnectButton = document.querySelector<HTMLButtonElement>("#chat-reconnect");
-  const messages = document.querySelector<HTMLDivElement>("#chat-messages");
-  const status = document.querySelector<HTMLParagraphElement>("#chat-status");
-  const form = document.querySelector<HTMLFormElement>("#chat-form");
-  const input = document.querySelector<HTMLInputElement>("#chat-input");
-  const sendButton = document.querySelector<HTMLButtonElement>("#chat-send");
+import { state } from "./state";
+
+interface ChatEnvelope {
+  name: string;
+  text: string;
+}
+
+interface ChatWidgetOptions {
+  toggleId: string;
+  panelId: string;
+  closeId: string;
+  reconnectId: string;
+  messagesId: string;
+  statusId: string;
+  formId: string;
+  inputId: string;
+  sendId: string;
+  endpoint: string;
+  kind: "community" | "ai";
+}
+
+interface ChatWidget {
+  close: () => void;
+  setAvailable: (available: boolean) => void;
+}
+
+function createChatWidget(options: ChatWidgetOptions, onOpen: () => void): ChatWidget {
+  const toggle = document.querySelector<HTMLButtonElement>(`#${options.toggleId}`);
+  const panel = document.querySelector<HTMLElement>(`#${options.panelId}`);
+  const closeButton = document.querySelector<HTMLButtonElement>(`#${options.closeId}`);
+  const reconnectButton = document.querySelector<HTMLButtonElement>(`#${options.reconnectId}`);
+  const messages = document.querySelector<HTMLDivElement>(`#${options.messagesId}`);
+  const status = document.querySelector<HTMLParagraphElement>(`#${options.statusId}`);
+  const form = document.querySelector<HTMLFormElement>(`#${options.formId}`);
+  const input = document.querySelector<HTMLInputElement>(`#${options.inputId}`);
+  const sendButton = document.querySelector<HTMLButtonElement>(`#${options.sendId}`);
 
   if (toggle === null || panel === null || closeButton === null || reconnectButton === null ||
       messages === null || status === null || form === null || input === null || sendButton === null) {
-    throw new Error("Chat interface is incomplete");
+    throw new Error(`Chat interface "${options.panelId}" is incomplete`);
   }
 
   let socket: WebSocket | null = null;
@@ -23,12 +49,42 @@ export function initChat(): (available: boolean) => void {
     sendButton.disabled = socket?.readyState !== WebSocket.OPEN;
   }
 
-  function addMessage(text: string, role: "user" | "ai"): void {
+  function addMessage(text: string, role: "user" | "other" | "system", sender?: string): void {
     const message = document.createElement("div");
     message.className = `chat-message ${role}`;
-    message.textContent = text;
+    if (sender !== undefined && sender.length > 0) {
+      const author = document.createElement("span");
+      author.className = "chat-message-author";
+      author.textContent = sender;
+      message.appendChild(author);
+    }
+    const body = document.createElement("span");
+    body.className = "chat-message-text";
+    body.textContent = text;
+    message.appendChild(body);
     messages.appendChild(message);
     messages.scrollTop = messages.scrollHeight;
+  }
+
+  function displayIncomingMessage(data: string): void {
+    if (options.kind === "ai") {
+      addMessage(data, "other", "AI");
+      return;
+    }
+
+    let envelope: Partial<ChatEnvelope>;
+    try {
+      envelope = JSON.parse(data) as Partial<ChatEnvelope>;
+    } catch {
+      setStatus("The chat server sent an unsupported response.", false);
+      return;
+    }
+    if (typeof envelope.name !== "string" || typeof envelope.text !== "string") {
+      setStatus("The chat server sent an unsupported response.", false);
+      return;
+    }
+
+    addMessage(envelope.text, envelope.name === state.username ? "user" : "other", envelope.name);
   }
 
   function connect(): void {
@@ -38,8 +94,11 @@ export function initChat(): (available: boolean) => void {
 
     setStatus("Connecting...", false);
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const query = options.kind === "community"
+      ? `?name=${encodeURIComponent(state.username || "anon")}`
+      : "";
     try {
-      socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      socket = new WebSocket(`${protocol}//${window.location.host}${options.endpoint}${query}`);
     } catch {
       setStatus("Unable to connect to the chat server.", true);
       return;
@@ -60,7 +119,7 @@ export function initChat(): (available: boolean) => void {
         setStatus("The chat server sent an unsupported response.", false);
         return;
       }
-      addMessage(event.data, "ai");
+      displayIncomingMessage(event.data);
     });
     currentSocket.addEventListener("error", () => {
       if (socket === currentSocket) {
@@ -72,7 +131,7 @@ export function initChat(): (available: boolean) => void {
         return;
       }
       setStatus("Connection to server closed.", true);
-      addMessage("Connection to server closed.", "ai");
+      addMessage("Connection to server closed.", "system");
     });
   }
 
@@ -84,6 +143,7 @@ export function initChat(): (available: boolean) => void {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.setAttribute("aria-label", open ? "Close chat" : "Open chat");
     if (open) {
+      onOpen();
       connect();
       input.focus();
     }
@@ -117,7 +177,6 @@ export function initChat(): (available: boolean) => void {
       setStatus("Unable to send the message. Try reconnecting.", true);
       return;
     }
-    addMessage(message, "user");
     input.value = "";
   });
   document.addEventListener("keydown", (event) => {
@@ -127,5 +186,42 @@ export function initChat(): (available: boolean) => void {
     }
   });
 
-  return setAvailable;
+  return { close: () => setPanelOpen(false), setAvailable };
+}
+
+export function initChat(): (communityAvailable: boolean, aiAvailable: boolean) => void {
+  let closeAIChat = (): void => {};
+  const communityChat = createChatWidget({
+    toggleId: "chat-toggle",
+    panelId: "chat-panel",
+    closeId: "chat-close",
+    reconnectId: "chat-reconnect",
+    messagesId: "chat-messages",
+    statusId: "chat-status",
+    formId: "chat-form",
+    inputId: "chat-input",
+    sendId: "chat-send",
+    endpoint: "/community-ws",
+    kind: "community",
+  }, () => closeAIChat());
+
+  const aiChat = createChatWidget({
+    toggleId: "ai-chat-toggle",
+    panelId: "ai-chat-panel",
+    closeId: "ai-chat-close",
+    reconnectId: "ai-chat-reconnect",
+    messagesId: "ai-chat-messages",
+    statusId: "ai-chat-status",
+    formId: "ai-chat-form",
+    inputId: "ai-chat-input",
+    sendId: "ai-chat-send",
+    endpoint: "/ws",
+    kind: "ai",
+  }, () => communityChat.close());
+  closeAIChat = aiChat.close;
+
+  return (communityAvailable, aiAvailable) => {
+    communityChat.setAvailable(communityAvailable);
+    aiChat.setAvailable(aiAvailable);
+  };
 }

@@ -498,6 +498,10 @@ button.cell:disabled {
   box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
 }
 
+.ai-chat-toggle {
+  bottom: 76px;
+}
+
 .chat-panel {
   position: fixed;
   z-index: 4;
@@ -564,9 +568,34 @@ button.cell:disabled {
   text-align: right;
 }
 
-.chat-message.ai {
+.chat-message.other {
   align-self: flex-start;
   background: #28323d;
+}
+
+.chat-message.system {
+  align-self: center;
+  max-width: 100%;
+  background: transparent;
+  color: #9ba9b8;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.chat-message-author,
+.chat-message-text {
+  display: block;
+}
+
+.chat-message-author {
+  margin-bottom: 3px;
+  color: #a9cff1;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.chat-message-text {
+  line-height: 1.35;
 }
 
 .chat-form {
@@ -629,6 +658,10 @@ button.cell:disabled {
   .chat-toggle {
     right: 14px;
     bottom: 14px;
+  }
+
+  .ai-chat-toggle {
+    bottom: 72px;
   }
 
   .chat-panel {

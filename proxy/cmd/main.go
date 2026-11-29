@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"sea_battle/my_types"
@@ -17,10 +18,11 @@ import (
 	"sea_battle/proxy/repository"
 	"sync"
 
-	"github.com/joho/godotenv"
 	mw "sea_battle/proxy/middleware"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 type AuthRequest struct {
@@ -538,13 +540,19 @@ func main() {
 	}
 	googleAuthHandler := GoogleAuthHandler(googleFlow, proxy.rep, &authService, logger)
 
+	// to config and env
+	parsed_url, _ := url.Parse("127.0.0.1:8084")
+	reverse_proxy := httputil.NewSingleHostReverseProxy(parsed_url)
+
 	mux := http.NewServeMux()
+	// все фанки заменить на реверс прокси
 	mux.HandleFunc("/login", LoginHandler(authService))
 	mux.HandleFunc("/register", RegisterHandler(authService))
 	mux.HandleFunc("/verify", VerifyHandler(authService))
 	mux.HandleFunc("GET /auth/google", googleAuthHandler)
 	mux.HandleFunc("GET /auth/google/callback", googleAuthHandler)
 	mux.Handle("/bot", proxy.AuthHandler(authService, http.HandlerFunc(proxy.ProxyHandler())))
+	mux.Handle("/chat", reverse_proxy)
 
 	logger.Info("Listening on", "Adr", cfg.Proxy.Address, "Port", cfg.Proxy.Port)
 	err = http.ListenAndServe(fmt.Sprintf("%s:%d", cfg.Proxy.Address, cfg.Proxy.Port), corsHandler(mux, googleFlow.FrontendOrigin))

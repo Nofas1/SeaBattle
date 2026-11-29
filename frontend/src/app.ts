@@ -14,12 +14,14 @@ import { initPlacement, renderPlacement } from "./placement";
 import { resetGame, state, type ScreenName } from "./state";
 
 let toastTimeout = 0;
-let updateChatAvailability: ((available: boolean) => void) | null = null;
+let updateChatAvailability: ((communityAvailable: boolean, aiAvailable: boolean) => void) | null = null;
 
 function showScreen(screen: ScreenName): void {
   state.screen = screen;
   updateChatAvailability?.(
-    state.game?.botId === "ai_bot" && (screen === "placement" || screen === "battle"),
+    state.token !== null,
+    state.token !== null && state.game?.botId === "ai_bot" &&
+      (screen === "placement" || screen === "battle"),
   );
   for (const name of ["auth", "bots", "placement", "battle"] as const) {
     document.querySelector<HTMLElement>(`#screen-${name}`)?.classList.toggle("hidden", name !== screen);
@@ -125,6 +127,7 @@ async function boot(): Promise<void> {
 
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", () => {
     logout();
+    state.username = "";
     resetGame();
     navigate("auth");
   });
@@ -157,7 +160,8 @@ async function boot(): Promise<void> {
   if (googleToken !== null) {
     setGoogleSignInLoading();
     try {
-      await verify();
+      const result = await verify();
+      state.username = result.user;
       resetGoogleSignInButton();
       onAuthenticated();
     } catch (error) {

@@ -72,6 +72,7 @@ export function initAuth(callbacks: AuthCallbacks): void {
         throw new Error("The server did not return an authentication token.");
       }
       saveToken(token);
+      state.username = name;
       callbacks.onAuthenticated();
     } catch (error) {
       if (isUnauthorized(error)) {
@@ -119,7 +120,8 @@ export async function restoreSession(
   setToken(token);
   state.token = token;
   try {
-    await verify();
+    const result = await verify();
+    state.username = result.user;
     callbacks.onAuthenticated();
   } catch (error) {
     clearToken();
@@ -137,6 +139,7 @@ export function logout(): void {
   localStorage.removeItem("sb_token");
   clearToken();
   state.token = null;
+  state.username = "";
 }
 
 export function handleUnauthorized(callbacks: AuthCallbacks): void {

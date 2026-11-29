@@ -35,7 +35,9 @@ The proxy listens on port `28080` by default. Python's static file server can se
 
 ## Chat
 
-The floating chat panel is available during placement and battles against `ai_bot`. It connects to `ws://127.0.0.1:8080/ws` (or `wss://` for HTTPS). The Go frontend proxies that WebSocket to the AI bot at `http://127.0.0.1:8083` by default; override this with `SEABATTLE_CHAT_URL` if the AI bot is hosted elsewhere. The AI bot uses the configured provider and model, with the selected provider's API key read only from `OPENROUTER_API_KEY` or `OPENAI_API_KEY` in its environment.
+The shared user chat is available to signed-in users on every screen. It connects through `/community-ws` to the dedicated chat service, which broadcasts messages to everyone in the shared room. Compose publishes this service on `http://127.0.0.1:8086`; override its frontend upstream with `SEABATTLE_CHAT_URL`.
+
+The separate AI chat is available only during placement and battles against `ai_bot`. It connects through `/ws` to the AI bot at `http://127.0.0.1:8083` by default; override this upstream with `SEABATTLE_AI_CHAT_URL`. The AI bot uses the configured provider and model, with the selected provider's API key read only from `OPENROUTER_API_KEY` or `OPENAI_API_KEY` in its environment.
 
 ## Game protocol
 

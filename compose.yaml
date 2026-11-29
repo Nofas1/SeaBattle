@@ -70,6 +70,19 @@ services:
     networks:
       - sea_battle
 
+  chat:
+    ports:
+      - "8086:28080"
+    container_name: chat
+    environment:
+      CHAT_URL: "0.0.0.0:28080"
+    build:
+      context: .
+      dockerfile: chat/Dockerfile
+    restart: unless-stopped
+    networks:
+      - sea_battle
+
   postgres:
     image: postgres:16-alpine
     container_name: postgres

@@ -30,6 +30,25 @@ services:
     networks:
       - sea_battle
 
+  market:
+    ports:
+      - "8085:28080"
+    container_name: market
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      MARKET_ADMIN_USERS: ${MARKET_ADMIN_USERS:?Set MARKET_ADMIN_USERS in .env}
+      MARKET_ADDRESS: "0.0.0.0:28080"
+    build:
+      context: .
+      dockerfile: market/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - sea_battle
+
   simple_bot:
     ports:
       - "8081:28080"

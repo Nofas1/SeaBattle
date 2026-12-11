@@ -105,6 +105,10 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+      - name: bundle.js creation
+        run: |
+          mkdir -p frontend/dist
+          touch frontend/dist/bundle.js
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -113,10 +117,14 @@ jobs:
         run: go test ./frontend/...
   build:
     runs-on: ubuntu-latest
-    needs: [test-proxy, test-simple-bot, test-smart-bot, test-ai-bot, test-chat, test-market]
+    needs: [test-proxy, test-simple-bot, test-smart-bot, test-ai-bot, test-chat, test-market, test-frontend]
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+      - name: bundle.js creation
+        run: |
+          mkdir -p frontend/dist
+          touch frontend/dist/bundle.js
       - name: Set up Go
         uses: actions/setup-go@v7
         with:

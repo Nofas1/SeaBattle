@@ -38,6 +38,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure administrator authentication: %w", err)
 	}
+	userAuth, err := auth.NewUserMiddleware(os.Getenv("JWT_SECRET"))
+	if err != nil {
+		return fmt.Errorf("configure user authentication: %w", err)
+	}
 
 	repo, err := repository.NewRepository(logger)
 	if err != nil {
@@ -52,7 +56,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              address,
-		Handler:           api.NewHandler(repo, adminAuth, logger),
+		Handler:           api.NewHandler(repo, userAuth, adminAuth, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

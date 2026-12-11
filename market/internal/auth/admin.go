@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,10 +17,17 @@ type AdminMiddleware struct {
 	users  map[string]struct{}
 }
 
+// UserMiddleware authenticates any valid JWT issued by the proxy.
+type UserMiddleware struct {
+	secret []byte
+}
+
+type usernameContextKey struct{}
+
 // NewAdminMiddleware validates the JWT secret and parses the administrator allowlist.
 func NewAdminMiddleware(secret, adminUsers string) (*AdminMiddleware, error) {
-	if len(secret) < 32 {
-		return nil, errors.New("JWT_SECRET must be at least 32 bytes long")
+	if err := validateSecret(secret); err != nil {
+		return nil, err
 	}
 
 	users := make(map[string]struct{})
@@ -35,6 +43,21 @@ func NewAdminMiddleware(secret, adminUsers string) (*AdminMiddleware, error) {
 	return &AdminMiddleware{secret: []byte(secret), users: users}, nil
 }
 
+// NewUserMiddleware creates middleware for authenticated user routes.
+func NewUserMiddleware(secret string) (*UserMiddleware, error) {
+	if err := validateSecret(secret); err != nil {
+		return nil, err
+	}
+	return &UserMiddleware{secret: []byte(secret)}, nil
+}
+
+func validateSecret(secret string) error {
+	if len(secret) < 32 {
+		return errors.New("JWT_SECRET must be at least 32 bytes long")
+	}
+	return nil
+}
+
 // Wrap requires a valid proxy JWT whose subject is in the administrator allowlist.
 func (m *AdminMiddleware) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +67,7 @@ func (m *AdminMiddleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		username, err := m.verify(tokenString)
+		username, err := verifyToken(m.secret, tokenString)
 		if err != nil {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
@@ -54,17 +77,46 @@ func (m *AdminMiddleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, withUsername(r, username))
 	})
 }
 
-func (m *AdminMiddleware) verify(tokenString string) (string, error) {
+// Wrap requires a valid proxy JWT and makes its subject available to the handler.
+func (m *UserMiddleware) Wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tokenString, ok := bearerToken(r.Header.Get("Authorization"))
+		if !ok {
+			http.Error(w, "valid bearer token required", http.StatusUnauthorized)
+			return
+		}
+
+		username, err := verifyToken(m.secret, tokenString)
+		if err != nil {
+			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+			return
+		}
+
+		next.ServeHTTP(w, withUsername(r, username))
+	})
+}
+
+// UsernameFromContext returns the authenticated JWT subject.
+func UsernameFromContext(ctx context.Context) (string, bool) {
+	username, ok := ctx.Value(usernameContextKey{}).(string)
+	return username, ok
+}
+
+func withUsername(r *http.Request, username string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), usernameContextKey{}, username))
+}
+
+func verifyToken(secret []byte, tokenString string) (string, error) {
 	claims := jwt.RegisteredClaims{}
 	token, err := jwt.ParseWithClaims(tokenString, &claims, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, errors.New("unexpected signing method")
 		}
-		return m.secret, nil
+		return secret, nil
 	},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithIssuer(proxyIssuer),

@@ -1,1 +1,2 @@
-DROP TABLE ship_skins;
+DROP TABLE IF EXISTS skins;
+DROP TABLE IF EXISTS ship_skins;

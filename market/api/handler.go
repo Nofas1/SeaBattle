@@ -27,13 +27,22 @@ type updateAvailabilityRequest struct {
 	IsAvailable *bool `json:"is_available"`
 }
 
-// NewHandler registers public catalog endpoints and JWT-protected admin endpoints.
-func NewHandler(repo market.Repo, adminAuth *auth.AdminMiddleware, logger *slog.Logger) http.Handler {
+// NewHandler registers public, authenticated-user, and administrator endpoints.
+func NewHandler(
+	repo market.Repo,
+	userAuth *auth.UserMiddleware,
+	adminAuth *auth.AdminMiddleware,
+	logger *slog.Logger,
+) http.Handler {
 	h := &Handler{repo: repo, logger: logger}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", h.health)
 	mux.HandleFunc("GET /skins", h.listAvailableSkins)
+	mux.Handle("POST /me/skins/{id}/purchase", userAuth.Wrap(http.HandlerFunc(h.purchaseSkin)))
+	mux.Handle("GET /me/balance", userAuth.Wrap(http.HandlerFunc(h.getUserBalance)))
+	mux.Handle("GET /me/inventory", userAuth.Wrap(http.HandlerFunc(h.getUserInventory)))
+	mux.Handle("GET /me/purchases", userAuth.Wrap(http.HandlerFunc(h.getUserTransactionHistory)))
 	mux.Handle("GET /admin/skins", adminAuth.Wrap(http.HandlerFunc(h.listAdminSkins)))
 	mux.Handle("POST /admin/skins", adminAuth.Wrap(http.HandlerFunc(h.createSkin)))
 	mux.Handle("PATCH /admin/skins/{id}/price", adminAuth.Wrap(http.HandlerFunc(h.updateSkinPrice)))
@@ -74,10 +83,9 @@ func (h *Handler) createSkin(w http.ResponseWriter, r *http.Request) {
 
 	input.Code = strings.TrimSpace(input.Code)
 	input.Name = strings.TrimSpace(input.Name)
-	input.ShipType = strings.TrimSpace(input.ShipType)
-	input.ImageURL = strings.TrimSpace(input.ImageURL)
-	if input.Code == "" || input.Name == "" || input.ShipType == "" || input.ImageURL == "" {
-		h.writeError(w, http.StatusBadRequest, "code, name, ship_type, and image_url are required")
+	input.BackgroundImage = strings.TrimSpace(input.BackgroundImage)
+	if input.Code == "" || input.Name == "" || input.BackgroundImage == "" {
+		h.writeError(w, http.StatusBadRequest, "code, name, and background_image are required")
 		return
 	}
 	if input.Price < 0 {
@@ -150,6 +158,103 @@ func (h *Handler) removeSkin(w http.ResponseWriter, r *http.Request) {
 	}
 	// Keep the row for catalog history; removal only disables sales.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) purchaseSkin(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+	skinID, ok := h.skinID(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.repo.PurchaseSkin(r.Context(), userID, skinID); err != nil {
+		switch {
+		case errors.Is(err, market.ErrSkinNotFound):
+			h.writeError(w, http.StatusNotFound, "skin not found")
+		case errors.Is(err, market.ErrUserNotFound):
+			h.writeError(w, http.StatusNotFound, "user not found")
+		case errors.Is(err, market.ErrSkinUnavailable):
+			h.writeError(w, http.StatusConflict, "skin is not available for purchase")
+		case errors.Is(err, market.ErrSkinAlreadyOwned):
+			h.writeError(w, http.StatusConflict, "skin is already owned")
+		case errors.Is(err, market.ErrInsufficientFunds):
+			h.writeError(w, http.StatusConflict, "insufficient funds")
+		default:
+			h.logger.Error("failed to purchase skin", "error", err)
+			h.writeError(w, http.StatusInternalServerError, "internal server error")
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) getUserBalance(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+
+	balance, err := h.repo.GetUserBalance(r.Context(), userID)
+	if err != nil {
+		h.writeUserRepositoryError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]int64{"balance": balance})
+}
+
+func (h *Handler) getUserInventory(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+
+	skins, err := h.repo.GetUserInventory(r.Context(), userID)
+	if err != nil {
+		h.writeUserRepositoryError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, skins)
+}
+
+func (h *Handler) getUserTransactionHistory(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+
+	purchases, err := h.repo.GetUserTransactionHistory(r.Context(), userID)
+	if err != nil {
+		h.writeUserRepositoryError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, purchases)
+}
+
+func (h *Handler) currentUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	username, ok := auth.UsernameFromContext(r.Context())
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "authentication required")
+		return 0, false
+	}
+
+	userID, err := h.repo.GetUserIDByName(r.Context(), username)
+	if err != nil {
+		h.writeUserRepositoryError(w, err)
+		return 0, false
+	}
+	return userID, true
+}
+
+func (h *Handler) writeUserRepositoryError(w http.ResponseWriter, err error) {
+	if errors.Is(err, market.ErrUserNotFound) {
+		h.writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	h.logger.Error("market user repository request failed", "error", err)
+	h.writeError(w, http.StatusInternalServerError, "internal server error")
 }
 
 func (h *Handler) skinID(w http.ResponseWriter, r *http.Request) (int64, bool) {

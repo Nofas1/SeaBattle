@@ -120,6 +120,17 @@ services:
     restart: unless-stopped
     networks:
       - sea_battle
+  
+  frontend:
+    ports:
+      - "8080:8080"
+    container_name: frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    networks:
+      - sea_battle
 
 networks:
   sea_battle:

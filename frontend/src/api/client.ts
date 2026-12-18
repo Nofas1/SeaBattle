@@ -5,6 +5,8 @@ import type {
   BotShootRequest,
   BotShootResponse,
   GameStateRequest,
+  MarketBalanceResponse,
+  MarketSkin,
   PlayerField,
   StartGameRequest,
   StartGameResponse,
@@ -12,6 +14,7 @@ import type {
 } from "./types";
 
 export let baseURL = "";
+const marketBaseURL = "";
 let jwtToken: string | null = null;
 const DEFAULT_REQUEST_TIMEOUT_MS = 35000;
 
@@ -40,6 +43,7 @@ async function request<T>(
   body?: unknown,
   authenticated = false,
   timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  requestBaseURL = baseURL,
 ): Promise<T> {
   const headers = new Headers();
   if (body !== undefined) {
@@ -55,7 +59,7 @@ async function request<T>(
     : undefined;
   let response: Response;
   try {
-    response = await fetch(`${baseURL}${path}`, {
+    response = await fetch(`${requestBaseURL}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -118,4 +122,31 @@ export function shoot(sessionId: string, x: number, y: number): Promise<BotShoot
 export function getGameState(sessionId: string): Promise<BotShootResponse> {
   const body: GameStateRequest = { action: "state", sessionId };
   return request<BotShootResponse>("/bot", "POST", body, true);
+}
+
+export function listMarketSkins(): Promise<MarketSkin[]> {
+  return request<MarketSkin[]>("/market/skins", "GET", undefined, false, DEFAULT_REQUEST_TIMEOUT_MS, marketBaseURL);
+}
+
+export function getMarketBalance(): Promise<MarketBalanceResponse> {
+  return request<MarketBalanceResponse>(
+    "/market/me/balance", "GET", undefined, true, DEFAULT_REQUEST_TIMEOUT_MS, marketBaseURL,
+  );
+}
+
+export function getMarketInventory(): Promise<MarketSkin[]> {
+  return request<MarketSkin[]>(
+    "/market/me/inventory", "GET", undefined, true, DEFAULT_REQUEST_TIMEOUT_MS, marketBaseURL,
+  );
+}
+
+export function purchaseMarketSkin(skinId: number): Promise<void> {
+  return request<void>(
+    `/market/me/skins/${skinId}/purchase`,
+    "POST",
+    undefined,
+    true,
+    DEFAULT_REQUEST_TIMEOUT_MS,
+    marketBaseURL,
+  );
 }

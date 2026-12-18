@@ -34,11 +34,26 @@
       <section id="screen-bots" class="screen hidden" aria-labelledby="bots-title">
         <header class="page-header">
           <div><p class="eyebrow">SEA BATTLE</p><h1 id="bots-title">Choose your opponent</h1></div>
-          <button id="logout-button" class="button button-quiet" type="button">Sign out</button>
+          <div class="page-actions">
+            <button id="market-button" class="button button-secondary" type="button">Shop</button>
+            <button id="logout-button" class="button button-quiet" type="button">Sign out</button>
+          </div>
         </header>
         <div id="bot-list" class="bot-grid" aria-live="polite">
           <p class="subtle">Loading configured opponents...</p>
         </div>
+      </section>
+
+      <section id="screen-market" class="screen hidden" aria-labelledby="market-title">
+        <header class="page-header">
+          <div><p class="eyebrow">SEA BATTLE STORE</p><h1 id="market-title">Ship skins</h1></div>
+          <div class="page-actions">
+            <p class="market-wallet">Balance: <strong id="market-balance">—</strong></p>
+            <button id="market-back" class="button button-quiet" type="button">Back to opponents</button>
+          </div>
+        </header>
+        <p id="market-status" class="status-message" role="status" aria-live="polite">Loading the shop...</p>
+        <div id="market-list" class="market-grid" aria-live="polite"></div>
       </section>
 
       <section id="screen-placement" class="screen hidden" aria-labelledby="placement-title">

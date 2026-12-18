@@ -130,6 +130,21 @@ export interface BotListResponse {
   bots: string[];
 }
 
+export interface MarketSkin {
+  id: number;
+  code: string;
+  name: string;
+  background_image: string;
+  price: number;
+  is_available: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketBalanceResponse {
+  balance: number;
+}
+
 export type BotRequest =
   | StartGameRequest
   | BotShootRequest

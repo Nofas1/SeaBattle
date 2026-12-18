@@ -10,6 +10,7 @@ import {
 import { initBots } from "./bots";
 import { hideEndModal, refreshGameState, renderBattle } from "./battle";
 import { initChat } from "./chat";
+import { initMarket } from "./market";
 import { initPlacement, renderPlacement } from "./placement";
 import { resetGame, state, type ScreenName } from "./state";
 
@@ -23,13 +24,15 @@ function showScreen(screen: ScreenName): void {
     state.token !== null && state.game?.botId === "ai_bot" &&
       (screen === "placement" || screen === "battle"),
   );
-  for (const name of ["auth", "bots", "placement", "battle"] as const) {
+  for (const name of ["auth", "bots", "placement", "battle", "market"] as const) {
     document.querySelector<HTMLElement>(`#screen-${name}`)?.classList.toggle("hidden", name !== screen);
   }
   if (screen === "placement") {
     renderPlacement();
   } else if (screen === "battle") {
     renderBattle();
+  } else if (screen === "market") {
+    window.dispatchEvent(new Event("market:reload"));
   }
 }
 
@@ -76,6 +79,8 @@ function routeFromHash(): void {
   }
   if (window.location.hash === "#screen-bots") {
     showScreen("bots");
+  } else if (window.location.hash === "#screen-market") {
+    showScreen("market");
   } else if (window.location.hash === "#screen-placement" && state.game !== null) {
     showScreen("placement");
   } else if (window.location.hash === "#screen-battle" &&
@@ -120,7 +125,11 @@ async function boot(): Promise<void> {
   });
   updateChatAvailability = initChat();
   initBots(() => navigate("placement"), handleApiError);
+  initMarket(() => navigate("bots"), handleApiError);
   initPlacement(() => navigate("battle"), handleApiError);
+  document.querySelector<HTMLButtonElement>("#market-button")?.addEventListener("click", () => {
+    navigate("market");
+  });
   document.querySelector<HTMLButtonElement>("#retry-state-button")?.addEventListener("click", () => {
     void refreshGameState();
   });
@@ -218,7 +227,8 @@ function isUnauthorized(error: unknown): boolean {
 }
 
 function isScreenName(value: unknown): value is ScreenName {
-  return value === "auth" || value === "bots" || value === "placement" || value === "battle";
+  return value === "auth" || value === "bots" || value === "placement" ||
+    value === "battle" || value === "market";
 }
 
 document.addEventListener("DOMContentLoaded", () => {

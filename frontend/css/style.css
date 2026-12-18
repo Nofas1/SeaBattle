@@ -224,6 +224,61 @@ input[aria-invalid="true"] {
   margin-bottom: 5px;
 }
 
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.market-wallet {
+  margin: 0;
+  color: #a6b4c2;
+}
+
+.market-wallet strong {
+  color: var(--c-text);
+}
+
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 18px;
+}
+
+.market-card {
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  background: var(--c-panel);
+}
+
+.market-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: #0e151d;
+}
+
+.market-details {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+}
+
+.market-details h2,
+.market-price {
+  margin: 0;
+}
+
+.market-price {
+  color: #a6b4c2;
+}
+
+.market-details .button {
+  width: 100%;
+}
+
 .bot-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -648,6 +703,11 @@ button.cell:disabled {
 
   .page-header {
     align-items: flex-start;
+  }
+
+  .page-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .board-card,

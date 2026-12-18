@@ -42,7 +42,7 @@ func TestFrontendRoutesCommunityAndAIChatSeparately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frontend := httptest.NewServer(newFrontendHandler(fstest.MapFS{}, communityTarget, communityTarget, aiTarget))
+	frontend := httptest.NewServer(newFrontendHandler(fstest.MapFS{}, communityTarget, communityTarget, aiTarget, aiTarget))
 	defer frontend.Close()
 
 	for _, testCase := range []struct {
@@ -68,5 +68,43 @@ func TestFrontendRoutesCommunityAndAIChatSeparately(t *testing.T) {
 		if string(reply) != testCase.prefix+"hello" {
 			t.Errorf("%s reply = %q; want %q", testCase.path, reply, testCase.prefix+"hello")
 		}
+	}
+}
+
+func TestFrontendRoutesMarketAPIAndPreservesAuthorization(t *testing.T) {
+	marketServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/balance" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			http.Error(w, "authorization header was not forwarded", http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer marketServer.Close()
+
+	marketTarget, err := url.Parse(marketServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frontend := httptest.NewServer(newFrontendHandler(
+		fstest.MapFS{}, marketTarget, marketTarget, marketTarget, marketTarget,
+	))
+	defer frontend.Close()
+
+	request, err := http.NewRequest(http.MethodGet, frontend.URL+"/market/me/balance", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer test-token")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusNoContent)
 	}
 }

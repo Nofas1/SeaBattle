@@ -1,6 +1,6 @@
 import type { GameStateResponse, Pair, ShotRecord } from "./api/types";
 
-export type ScreenName = "auth" | "bots" | "placement" | "battle";
+export type ScreenName = "auth" | "bots" | "placement" | "battle" | "market";
 
 export interface GameState {
   botId: string;

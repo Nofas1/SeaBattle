@@ -10,7 +10,7 @@ await build({
   entryPoints: [resolve(frontendRoot, "src", "app.ts")],
   outfile: resolve(frontendRoot, "dist", "bundle.js"),
   bundle: true,
-  minify: true,
+  minify: false,
   sourcemap: false,
   target: ["es2022"],
   platform: "browser",

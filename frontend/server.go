@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-//go:embed index.html css/style.css dist\bundle.js
+//go:embed index.html css/style.css dist/bundle.js
 var staticFiles embed.FS
 
 func main() {

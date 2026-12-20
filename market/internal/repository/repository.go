@@ -193,12 +193,16 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-func (rep *Repo) PurchaseSkin(ctx context.Context, userID, skinID int64) error {
+func (rep *Repo) PurchaseSkin(ctx context.Context, userID, skinID int64) (err error) {
 	tx, err := rep.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin skin purchase transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("rollback skin purchase transaction: %w", rollbackErr))
+		}
+	}()
 
 	if err := ensureWallet(ctx, tx, userID); err != nil {
 		return err

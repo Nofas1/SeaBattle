@@ -167,6 +167,12 @@ func (p *Proxy) ProxyHandler() http.HandlerFunc {
 			sort.Strings(bots)
 			writeJSON(w, http.StatusOK, botListResponse{Bots: bots})
 		case "start_game":
+			botID := r.URL.Query().Get("bot")
+			if botID == "" {
+				http.Error(w, "bot parameter is required", http.StatusBadRequest)
+				return
+			}
+			req.BotID = botID
 			p.startGame(w, r, user, req)
 		case "shoot":
 			if req.SessionID == "" {

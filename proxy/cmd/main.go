@@ -485,20 +485,6 @@ func (p *Proxy) AuthHandler(auth mw.AAA, next http.Handler) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		// authHeader := r.Header.Get("Authorization")
-		// if authHeader == "" {
-		// 	http.Error(w, "Authorization header required", http.StatusUnauthorized)
-		// 	return
-		// }
-
-		// bearer_token := strings.Split(authHeader, " ")
-		// if strings.ToLower(bearer_token[0]) != "bearer" || len(bearer_token) != 2 {
-		// 	http.Error(w, "Invalid authorization format", http.StatusUnauthorized)
-		// 	return
-		// }
-
-		// tokenString := bearer_token[1]
-
 		user, err := auth.Verify(tokenString)
 		if err != nil {
 			p.logger.Error(
@@ -507,6 +493,13 @@ func (p *Proxy) AuthHandler(auth mw.AAA, next http.Handler) http.HandlerFunc {
 			)
 			http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
 			return
+		}
+
+		if botID := r.URL.Query().Get("bot"); botID != "" {
+			if _, exists := p.bots[botID]; !exists {
+				http.Error(w, "bot not found", http.StatusBadRequest)
+				return
+			}
 		}
 
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey{}, user)))
@@ -540,21 +533,28 @@ func main() {
 	}
 	googleAuthHandler := GoogleAuthHandler(googleFlow, proxy.rep, &authService, logger)
 
-	// to config and env
-	parsed_url, _ := url.Parse("127.0.0.1:8084")
-	reverse_proxy := httputil.NewSingleHostReverseProxy(parsed_url)
-
 	mux := http.NewServeMux()
-	// все фанки заменить на реверс прокси
-	mux.HandleFunc("/login", LoginHandler(authService))
-	mux.HandleFunc("/register", RegisterHandler(authService))
-	mux.HandleFunc("/verify", VerifyHandler(authService))
+
+	mux.Handle("/login", reverseProxy(cfg.AuthURL))
+	mux.Handle("/register", reverseProxy(cfg.AuthURL))
+	mux.Handle("/verify", reverseProxy(cfg.AuthURL))
+
 	mux.HandleFunc("GET /auth/google", googleAuthHandler)
 	mux.HandleFunc("GET /auth/google/callback", googleAuthHandler)
+
 	mux.Handle("/bot", proxy.AuthHandler(authService, http.HandlerFunc(proxy.ProxyHandler())))
-	mux.Handle("/chat", reverse_proxy)
+
+	mux.Handle("/chat", reverseProxy(cfg.ChatURL))
 
 	logger.Info("Listening on", "Adr", cfg.Proxy.Address, "Port", cfg.Proxy.Port)
 	err = http.ListenAndServe(fmt.Sprintf("%s:%d", cfg.Proxy.Address, cfg.Proxy.Port), corsHandler(mux, googleFlow.FrontendOrigin))
 	fmt.Println(err)
+}
+
+func reverseProxy(rawURL string) *httputil.ReverseProxy {
+	parsedURL, err := url.Parse(rawURL)
+	if err != nil {
+		slog.Error("Failed to parse URL", "error", err)
+	}
+	return httputil.NewSingleHostReverseProxy(parsedURL)
 }

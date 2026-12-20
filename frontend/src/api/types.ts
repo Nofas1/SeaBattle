@@ -44,8 +44,6 @@ export type PlayerField = number[][];
 export interface StartGameRequest {
   /** @see ../../../proxy/cmd/game.go:123 */
   action: "start_game";
-  /** @see ../../../proxy/cmd/game.go:124 */
-  botId: string;
   /** @see ../../../proxy/cmd/game.go:125 */
   playerField: PlayerField;
 }

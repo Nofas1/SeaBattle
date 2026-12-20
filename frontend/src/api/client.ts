@@ -109,9 +109,10 @@ export function listBots(): Promise<BotListResponse> {
 }
 
 export function startGame(botId: string, playerField: PlayerField): Promise<StartGameResponse> {
-  const body: StartGameRequest = { action: "start_game", botId, playerField };
+  const body: StartGameRequest = { action: "start_game", playerField };
+  const query = new URLSearchParams({ bot: botId }).toString();
   const timeoutMs = botId === "ai_bot" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS;
-  return request<StartGameResponse>("/bot", "POST", body, true, timeoutMs);
+  return request<StartGameResponse>(`/bot?${query}`, "POST", body, true, timeoutMs);
 }
 
 export function shoot(sessionId: string, x: number, y: number): Promise<BotShootResponse> {

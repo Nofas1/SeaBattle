@@ -22,6 +22,9 @@ type Config struct {
 
 	AdminUser string `env:"ADMIN_USER"`
 	AdminPass string `env:"ADMIN_PASSWORD"`
+
+	AuthURL  string `env:"AUTH_URL"`
+	ChatURL string `env:"CHAT_URL"`
 }
 
 func LoadConfig(path string) (*Config, error) {

@@ -145,13 +145,12 @@ func TestProxyHandlerStartsStatelessBotWithoutCallingStart(test *testing.T) {
 	proxy.rep = &proxyAuthRepoStub{}
 	requestBody, err := json.Marshal(botRequest{
 		Action:      "start_game",
-		BotID:       "simple_bot",
 		PlayerField: testFleet(),
 	})
 	if err != nil {
 		test.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/bot", strings.NewReader(string(requestBody)))
+	request := httptest.NewRequest(http.MethodPost, "/bot?bot=simple_bot", strings.NewReader(string(requestBody)))
 	request = request.WithContext(context.WithValue(request.Context(), userContextKey{}, "captain"))
 	recorder := httptest.NewRecorder()
 
@@ -225,13 +224,12 @@ func TestProxyHandlerRequestsAIToPlaceItsFleet(test *testing.T) {
 	proxy.rep = &proxyAuthRepoStub{}
 	requestBody, err := json.Marshal(botRequest{
 		Action:      "start_game",
-		BotID:       "ai_bot",
 		PlayerField: testFleet(),
 	})
 	if err != nil {
 		test.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/bot", strings.NewReader(string(requestBody)))
+	request := httptest.NewRequest(http.MethodPost, "/bot?bot=ai_bot", strings.NewReader(string(requestBody)))
 	request = request.WithContext(context.WithValue(request.Context(), userContextKey{}, "captain"))
 	recorder := httptest.NewRecorder()
 
@@ -382,14 +380,35 @@ func TestAuthenticationHandlers(test *testing.T) {
 	}
 
 	protectedRecorder := httptest.NewRecorder()
-	protectedRequest := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	protectedRequest := httptest.NewRequest(http.MethodGet, "/protected?bot=ai_bot", nil)
 	protectedRequest.Header.Set("Authorization", "Bearer "+response.Token)
-	protected := &Proxy{logger: logger}
-	protected.AuthHandler(auth, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+	protected := &Proxy{
+		logger: logger,
+		bots:   map[string]config.BotConfig{"ai_bot": {URL: "http://ai_bot:28080"}},
+	}
+	var selectedBot string
+	protected.AuthHandler(auth, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Context().Value(userContextKey{}) != "captain" {
+			test.Error("authenticated user was not added to the request context")
+		}
+		selectedBot = request.URL.Query().Get("bot")
 		writer.WriteHeader(http.StatusNoContent)
 	})).ServeHTTP(protectedRecorder, protectedRequest)
 	if protectedRecorder.Code != http.StatusNoContent {
 		test.Errorf("protected status = %d; want 204", protectedRecorder.Code)
+	}
+	if selectedBot != "ai_bot" {
+		test.Errorf("forwarded bot=%q; want ai_bot", selectedBot)
+	}
+
+	unknownBotRecorder := httptest.NewRecorder()
+	unknownBotRequest := httptest.NewRequest(http.MethodGet, "/protected?bot=unknown", nil)
+	unknownBotRequest.Header.Set("Authorization", "Bearer "+response.Token)
+	protected.AuthHandler(auth, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		test.Error("next handler called for an unknown bot")
+	})).ServeHTTP(unknownBotRecorder, unknownBotRequest)
+	if unknownBotRecorder.Code != http.StatusBadRequest {
+		test.Errorf("unknown bot status = %d; want 400", unknownBotRecorder.Code)
 	}
 }
 
